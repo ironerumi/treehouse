@@ -47,6 +47,15 @@ func TestCompareVersions(t *testing.T) {
 		{"v1.0.0-rc.1", "v1.0.0-rc.1", 0},
 		// Pre-release of higher version still beats release of lower
 		{"v2.0.0-beta", "v1.0.0", 1},
+		// SemVer 2.0.0 build metadata (+...) is ignored for precedence
+		{"v3.1.8", "v3.1.8+ironerumi.c9b155e", 0},
+		{"v3.1.8+ironerumi.c9b155e", "v3.1.8", 0},
+		{"v3.1.9", "v3.1.8+ironerumi.c9b155e", 1},
+		{"v3.1.8+ironerumi.c9b155e", "v3.1.9", -1},
+		{"v3.1.8+build-123", "v3.1.8", 0},
+		{"v3.1.8+a", "v3.1.8+b", 0},
+		{"v3.1.8-rc.1+build.1", "v3.1.8", -1},
+		{"v3.1.8-rc.1+build.1", "v3.1.8-rc.1+build.2", 0},
 	}
 
 	for _, tt := range tests {
@@ -71,6 +80,9 @@ func TestParseVersion(t *testing.T) {
 		{"v1.2", [3]int{1, 2, 0}, ""},
 		{"v1.2.3-beta", [3]int{1, 2, 3}, "beta"},
 		{"v1.2.3-rc.1", [3]int{1, 2, 3}, "rc.1"},
+		{"v3.1.8+ironerumi.c9b155e", [3]int{3, 1, 8}, ""},
+		{"v3.1.8+build-123", [3]int{3, 1, 8}, ""},
+		{"v3.1.8-rc.1+exp.sha-5114f85", [3]int{3, 1, 8}, "rc.1"},
 		{"invalid", [3]int{0, 0, 0}, ""},
 	}
 
@@ -143,6 +155,29 @@ func TestCacheReadWriteStaleness(t *testing.T) {
 	}
 	if result.UpdateAvailable {
 		t.Error("expected UpdateAvailable=false when current > latest")
+	}
+
+	// Build metadata on the same release version must not trigger a false update notice,
+	// while a newer upstream release still must.
+	if err := writeCache(CacheEntry{CheckedAt: time.Now(), LatestVersion: "v3.1.8"}); err != nil {
+		t.Fatalf("writeCache: %v", err)
+	}
+	result = ReadCache("v3.1.8+ironerumi.c9b155e")
+	if result == nil {
+		t.Fatal("expected non-nil from ReadCache for build-metadata version")
+	}
+	if result.UpdateAvailable {
+		t.Error("expected UpdateAvailable=false when current has build metadata on the same release")
+	}
+	if err := writeCache(CacheEntry{CheckedAt: time.Now(), LatestVersion: "v3.1.9"}); err != nil {
+		t.Fatalf("writeCache: %v", err)
+	}
+	result = ReadCache("v3.1.8+ironerumi.c9b155e")
+	if result == nil {
+		t.Fatal("expected non-nil from ReadCache for newer upstream release")
+	}
+	if !result.UpdateAvailable {
+		t.Error("expected UpdateAvailable=true when upstream release is newer than build-metadata version")
 	}
 }
 
