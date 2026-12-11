@@ -442,10 +442,17 @@ type semver struct {
 }
 
 // parseVersion extracts major, minor, patch and pre-release from a version string.
+// SemVer 2.0.0 build metadata (+...) is stripped before parsing because it does not
+// affect version precedence and may itself contain hyphens.
 func parseVersion(v string) semver {
 	v = strings.TrimPrefix(v, "v")
 
 	var result semver
+
+	// Strip build metadata first: "1.2.3-beta.1+build-1" → "1.2.3-beta.1"
+	if idx := strings.IndexByte(v, '+'); idx >= 0 {
+		v = v[:idx]
+	}
 
 	// Split off pre-release suffix: "1.2.3-beta.1" → "1.2.3", "beta.1"
 	if idx := strings.IndexByte(v, '-'); idx >= 0 {
